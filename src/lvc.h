@@ -1,5 +1,29 @@
+#ifndef LVC_H
+#define LVC_H
+
+#include <assert.h>
+#include <ctype.h>
+#include <errno.h>
+#include <limits.h>
+#include <locale.h>
 #include <ncurses.h>
+#include <regex.h>
+#include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/param.h>
+#include <time.h>
+#include <unistd.h>
+
+#define REFRESH_RATE 16
+#define LVC_KEY_ESC 27
+#define LINE_BUF 4096
+#define LINES_CHUNK 4096
+#define LINES_OFFSETS_BUF 64000
+#define SCAN_LINES_FREAD_BUF_SIZE (1 * 1024 * 1024)
+#define msleep(x) usleep(x * 1000)
+#define ctrl(c) ((c) & 0x1F)
 
 typedef enum {
   LVL_EMERGENCY,
@@ -10,41 +34,101 @@ typedef enum {
   LVL_NOTICE,
   LVL_INFO,
   LVL_DEBUG,
-  LVL_UNDEFINED
-} LogLvl;
+  LVL_UNDEFINED,
+  LVL_TOTAL,
+} SevLvl;
+
+enum {
+  COLOR_ORANGE = 9,
+  COLOR_GRAY = 10,
+};
 
 typedef struct {
-  int levels[9];
+  WINDOW *win;
+  int x, y, h, w;
+} WinRect;
+
+typedef struct {
+  FILE *fp;
+  char *path;
+  size_t cur_pos;
+} IFile;
+
+typedef struct {
+  int levels[LVL_TOTAL];
   int total;
-} LogLvlCount;
+} LogStats;
 
 typedef struct {
-  long *data;
-  size_t capacity;
+  size_t num;
+  long offset;
+  uint32_t len;
+  uint16_t rows;
+  SevLvl lvl : 8;
+} LogLine;
+
+typedef struct {
+  regex_t *regex;
+  bool active;
+} LogSearch;
+
+typedef struct {
+  LogLine data[LINES_OFFSETS_BUF];
   size_t count;
-} OffsetList;
+} LinesOffsets;
 
 typedef struct {
-  OffsetList all_offsets;
-  OffsetList filtered_offsets;
-  OffsetList pmatch_offsets;
-  OffsetList *active_offsets;
-  int current_line;
+  size_t line;
+  size_t vline;
+} PagerCursor;
+
+typedef struct {
+  LinesOffsets all_offsets;
+  LinesOffsets filtered_offsets;
+  LinesOffsets *active_offsets;
+  PagerCursor cursor;
+  LogSearch search;
+  size_t total_vlines;
+  SevLvl cur_sev_lvl;
+  bool filter_active;
 } LogPager;
 
-void offsets_init(OffsetList *list);
-void offsets_push(OffsetList *list, long val);
-void offsets_destroy(OffsetList *list);
+void offsets_push(LinesOffsets *list, LogLine offset);
+FILE *spool_stdin();
 
-void handle_input(chtype c, LogPager *pager, FILE *log_file);
-void print_output(WINDOW *win, FILE *fp, LogPager *pager);
-void print_log(WINDOW *win, const char *line);
-void print_desc(WINDOW *win, const char *log_name, LogLvlCount *log_stats);
-void print_debug(WINDOW *win, LogPager *pager);
-void filter_logs_by_lvl(FILE *fp, LogPager *pager, LogLvl lvl);
+void handle_input(chtype c, LogPager *pager, LogStats *stats, FILE *fp);
+void draw_app(IFile *infile, LogPager *pager, LogStats *log_stats);
+void draw_logs(FILE *fp, LogPager *pager);
+void draw_stats(const char *fpath, LogStats *log_stats);
+void draw_debug(LogPager *pager);
+void draw_statusline();
+void layout_wins();
+void print_msg(const char *fmt, ...);
+void print_debug(const char *fmt, ...);
+
+void init_pager(FILE *fp, LogPager *pager);
+void init_colors();
+
+void move_view(FILE *fp, int cursor_delta, LogPager *pager);
+void filter_logs_by_lvl(FILE *fp, LogPager *pager);
 void clear_filter(LogPager *pager);
-void read_logs(FILE *fp, LogPager *pager, long offstart, uint count);
-void read_logs_to_eof(FILE *fp, LogPager *pager);
-void count_levels(FILE *log_f, LogLvlCount *llc);
-int get_log_level(const char *line);
-void jump_to_line(OffsetList *offsets);
+
+int read_line(FILE *fp, LogPager *pager);
+size_t read_logs(FILE *fp, LinesOffsets *list);
+size_t read_logs_backwards(FILE *fp, LinesOffsets *list);
+void read_logs_start(FILE *fp, LinesOffsets *list);
+void read_logs_eof(FILE *fp, LinesOffsets *list);
+
+void count_stats(FILE *log_f, LogStats *llc);
+int get_sev_lvl(const char *line);
+void jump_to_line(LinesOffsets *list);
+
+size_t get_vline(LinesOffsets *list, size_t idx);
+uint16_t get_line_rows(size_t num, uint32_t len);
+size_t get_total_vlines(LinesOffsets *list);
+void recalc_line_rows(LogPager *pager);
+
+void highlight_matches(const char *str, LogSearch *search, int y, int x);
+bool match_pattern(const char *str, const char *pattern);
+
+#endif

@@ -113,6 +113,7 @@ void move_view(FILE *fp, int cursor_delta, LogPager *pager);
 void filter_logs_by_lvl(FILE *fp, LogPager *pager);
 void clear_filter(LogPager *pager);
 
+size_t scan_lines(FILE *fp, long start, long stop, size_t max, LinesOffsets *out);
 int read_line(FILE *fp, LogPager *pager);
 size_t read_logs(FILE *fp, LinesOffsets *list);
 size_t read_logs_backwards(FILE *fp, LinesOffsets *list);
@@ -120,14 +121,18 @@ void read_logs_start(FILE *fp, LinesOffsets *list);
 void read_logs_eof(FILE *fp, LinesOffsets *list);
 
 void count_stats(FILE *log_f, LogStats *llc);
-int get_sev_lvl(const char *line);
-void jump_to_line(LinesOffsets *list);
+int parse_sevlvl(const char *line);
+void jump_to_line(size_t total_line, FILE *fp, LogPager *pager);
 
-size_t get_vline(LinesOffsets *list, size_t idx);
+size_t getvline(LinesOffsets *list, size_t idx);
 uint16_t get_line_rows(size_t num, uint32_t len);
 size_t get_total_vlines(LinesOffsets *list);
 void recalc_line_rows(LogPager *pager);
 
+bool search_file(FILE *fp, LogPager *pager);
+bool goto_match(LogPager *pager, size_t k);
+size_t build_matches(FILE *fp, LinesOffsets *loff, LogSearch *ls);
+bool exec_pattern(const regex_t *regex, const char *s, size_t nmatches, regmatch_t *pmatch);
 void highlight_matches(const char *str, LogSearch *search, int y, int x);
 bool match_pattern(const char *str, const char *pattern);
 

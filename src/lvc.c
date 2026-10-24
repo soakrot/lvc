@@ -231,7 +231,7 @@ void handle_input(chtype c, LogPager *pager, LogStats *stats, FILE *fp)
   case 'd': move_view(fp, log_win.h, pager); break;
   case 'u': move_view(fp, -log_win.h, pager); break;
   case 'g':
-    // if (!pager->filter_active) read_logs_start(log_file, pager);
+    if (!pager->filter_active) read_logs_start(fp, &pager->all_offsets);
     pager->cursor.line = 0;
     pager->cursor.vline = 0;
     break;
@@ -491,6 +491,13 @@ size_t read_logs_backwards(FILE *fp, LinesOffsets *list)
   offsets_push(list, anchor);
   read_logs(fp, list);
   return rn;
+}
+
+void read_logs_start(FILE *fp, LinesOffsets *list)
+{
+  memset(list, 0, sizeof(*list));
+  list->count = 0;
+  read_logs(fp, list);
 }
 
 void read_logs_eof(FILE *fp, LinesOffsets *list)

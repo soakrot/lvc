@@ -50,8 +50,9 @@ typedef struct {
 
 typedef struct {
   FILE *fp;
-  char *path;
   size_t cur_pos;
+  int fd;
+  char path[FILENAME_MAX];
 } IFile;
 
 typedef struct {
@@ -93,8 +94,10 @@ typedef struct {
   bool filter_active;
 } LogPager;
 
+void print_usage();
 void offsets_push(LinesOffsets *list, LogLine offset);
-FILE *spool_stdin();
+bool spool_stdin(IFile *ifile);
+char *gettimestr();
 
 void handle_input(chtype c, LogPager *pager, LogStats *stats, FILE *fp);
 void draw_app(IFile *infile, LogPager *pager, LogStats *log_stats);

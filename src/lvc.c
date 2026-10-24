@@ -1,7 +1,6 @@
 #include "lvc.h"
 
-// 30Hz is roughly 33.333 milliseconds
-static IFile infile = {0};
+static IFile ifile = {0};
 static LogPager log_pager = {0};
 static LogStats log_stats = {0};
 
@@ -12,12 +11,15 @@ bool debug_mode = false;
 bool line_nr = false;
 bool icase = false;
 bool more_msgs = false;
+bool piped = false;
 
 int main(int argc, char *argv[])
 {
+  ifile.fd = -1;
+
   if (argc >= 2) {
-    for (int i = 0; i < argc; ++i) {
-      // Parse options
+    // Parse options
+    for (int i = 1; i < argc; ++i) {
       if (argv[i][0] == '-' && argv[i][1] != '\0') {
         for (int j = 1; j < strlen(argv[i]); ++j) {
           switch (argv[i][j]) {
@@ -29,24 +31,36 @@ int main(int argc, char *argv[])
         continue;
       }
 
-      // Then parse log file path
-      if (strcmp(argv[i], "-") == 0) {
-        infile.fp = spool_stdin();
-        infile.path = "stdin";
-        if (infile.fp == NULL) exit(EXIT_FAILURE);
-        continue;
+      ifile.fp = fopen(argv[i], "r");
+      if (ifile.fp == NULL) {
+        perror("fopen");
+        exit(EXIT_FAILURE);
       }
-
-      infile.fp = fopen(argv[i], "r");
-      infile.path = argv[i];
-      if (infile.fp == NULL) {
-        perror("Cannont open log file");
-        exit(errno);
+      else {
+        int sn = snprintf(ifile.path, FILENAME_MAX, "%s", argv[i]);
+        ifile.path[sn] = '\0';
       }
     }
   }
 
-  FILE *tty = fopen("/dev/tty", "r");
+  // Read input from a pipe
+  if (ifile.fp == NULL) {
+    if (isatty(STDIN_FILENO)) {
+      print_usage();
+      exit(EXIT_FAILURE);
+    }
+    else {
+      // Redirect stdin to a temporary file in /tmp/lvc-XXXXXX
+      if (!spool_stdin(&ifile)) {
+        unlink(ifile.path);
+        fclose(ifile.fp);
+        exit(EXIT_FAILURE);
+      }
+      piped = true;
+    }
+  }
+
+  FILE *tty = piped ? fopen("/dev/tty", "r") : stdin;
   if (tty == NULL) {
     perror("/dev/tty");
     exit(EXIT_FAILURE);
@@ -66,10 +80,10 @@ int main(int argc, char *argv[])
   keypad(stdscr, true);
   setlocale(LC_ALL, "");
   if (has_colors()) init_colors();
-  count_stats(infile.fp, &log_stats);
+  count_stats(ifile.fp, &log_stats);
   layout_wins();
-  init_pager(infile.fp, &log_pager);
-  draw_app(&infile, &log_pager, &log_stats);
+  init_pager(ifile.fp, &log_pager);
+  draw_app(&ifile, &log_pager, &log_stats);
 
   chtype c = 0;
   while ((c = getch()) != 'q') {

@@ -16,14 +16,23 @@
 #include <time.h>
 #include <unistd.h>
 
-#define REFRESH_RATE 16
+#define LVC_REFRESH_RATE 16
 #define LVC_KEY_ESC 27
-#define LINE_BUF 4096
-#define LINES_CHUNK 4096
-#define LINES_OFFSETS_BUF 64000
-#define SCAN_LINES_FREAD_BUF_SIZE (1 * 1024 * 1024)
+#define LVC_LINE_MAX 4096
+#define LVC_LINES_CHUNK 4096
+#define LVC_LINESOFFSETS_MAX 4096
+#define LVC_SEARCH_MATCHES_MAX 4096
+#define LVC_SCAN_LINES_FREAD_BUF_SIZE (1 * 1024 * 1024)
+
 #define msleep(x) usleep(x * 1000)
 #define ctrl(c) ((c) & 0x1F)
+
+// clang-format off
+#define print_info(fmt, ...) do { \
+    print_debug("[%s] [%s:%d]: <info> ", gettimestr(), __FILE_NAME__, __LINE__);\
+    print_debug(fmt, __VA_ARGS__);\
+  } while (0)
+// clang-format on
 
 typedef enum {
   LVL_EMERGENCY,
@@ -69,12 +78,21 @@ typedef struct {
 } LogLine;
 
 typedef struct {
+  size_t line_n;
+  int match_so;
+  int match_eo;
+} SearchMatch;
+
+typedef struct {
+  SearchMatch matches[LVC_SEARCH_MATCHES_MAX];
+  size_t count;
+  size_t cur;
   regex_t *regex;
   bool active;
 } LogSearch;
 
 typedef struct {
-  LogLine data[LINES_OFFSETS_BUF];
+  LogLine data[LVC_LINESOFFSETS_MAX];
   size_t count;
 } LinesOffsets;
 

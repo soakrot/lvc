@@ -68,7 +68,7 @@ int main(int argc, char *argv[])
 
   SCREEN *screen = newterm(NULL, stdout, tty);
   if (screen == NULL) {
-    fprintf(stderr, "failed to initialize ncurses\n");
+    fprintf(stderr, "ERROR: failed to initialize ncurses\n");
     fclose(tty);
     exit(EXIT_FAILURE);
   }

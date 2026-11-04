@@ -12,6 +12,7 @@ bool line_nr = false;
 bool icase = false;
 bool more_msgs = false;
 bool piped = false;
+size_t buf_size = LVC_LINESOFFSETS_MAX;
 
 int main(int argc, char *argv[])
 {
@@ -25,6 +26,19 @@ int main(int argc, char *argv[])
           switch (argv[i][j]) {
           case 'n': line_nr = true; break;
           case 'd': debug_mode = true; break;
+          case 'b': {
+            char arg_cpy[strlen(argv[i]) + 1];
+            strlcpy(arg_cpy, argv[i], sizeof(arg_cpy));
+            char *tok = strtok(arg_cpy, "=");
+            do {
+              tok = strtok(NULL, "=");
+            } while (0);
+            if (tok == NULL) {
+              fprintf(stderr, "ERROR: expected '=' before <buf_size> 'e.g. -b=<buf_size>'\n");
+              exit(EXIT_FAILURE);
+            }
+            buf_size = atol(tok);
+          } break;
           default: break;
           }
         }
@@ -81,8 +95,13 @@ int main(int argc, char *argv[])
   setlocale(LC_ALL, "");
   if (has_colors()) init_colors();
   count_stats(ifile.fp, &log_stats);
-  layout_wins();
-  init_pager(ifile.fp, &log_pager);
+  if (layout_wins() < 0) exit(EXIT_FAILURE);
+  if (init_pager(ifile.fp, &log_pager) < 0) {
+    fprintf(
+        stderr, "ERROR: %s(): buf_size is less or equal 0. buf_size=%zu\n", __FUNCTION__, buf_size
+    );
+    exit(EXIT_FAILURE);
+  }
   draw_app(&ifile, &log_pager, &log_stats);
 
   chtype c = 0;

@@ -1,10 +1,11 @@
 #include "lvc.h"
+#include <stdio.h>
 
 static IFile ifile = {0};
-static LogPager log_pager = {0};
+static Pager log_pager = {0};
 static LogStats log_stats = {0};
 
-WinRect stats_b_win, stats_c_win, log_win, statusline, debug_win;
+WinRect stats_b_win, stats_c_win, log_win, statusline;
 
 // OPTIONS
 bool debug_mode = false;
@@ -13,49 +14,13 @@ bool icase = false;
 bool more_msgs = false;
 bool piped = false;
 size_t buf_size = LVC_LINESOFFSETS_MAX;
+FILE *debug_stream = NULL;
 
 int main(int argc, char *argv[])
 {
   ifile.fd = -1;
 
-  if (argc >= 2) {
-    // Parse options
-    for (int i = 1; i < argc; ++i) {
-      if (argv[i][0] == '-' && argv[i][1] != '\0') {
-        for (int j = 1; j < strlen(argv[i]); ++j) {
-          switch (argv[i][j]) {
-          case 'n': line_nr = true; break;
-          case 'd': debug_mode = true; break;
-          case 'b': {
-            char arg_cpy[strlen(argv[i]) + 1];
-            strlcpy(arg_cpy, argv[i], sizeof(arg_cpy));
-            char *tok = strtok(arg_cpy, "=");
-            do {
-              tok = strtok(NULL, "=");
-            } while (0);
-            if (tok == NULL) {
-              fprintf(stderr, "ERROR: expected '=' before <buf_size> 'e.g. -b=<buf_size>'\n");
-              exit(EXIT_FAILURE);
-            }
-            buf_size = atol(tok);
-          } break;
-          default: break;
-          }
-        }
-        continue;
-      }
-
-      ifile.fp = fopen(argv[i], "r");
-      if (ifile.fp == NULL) {
-        perror("fopen");
-        exit(EXIT_FAILURE);
-      }
-      else {
-        int sn = snprintf(ifile.path, FILENAME_MAX, "%s", argv[i]);
-        ifile.path[sn] = '\0';
-      }
-    }
-  }
+  if (parse_args(argc, argv) == -1) exit(EXIT_FAILURE);
 
   // Read input from a pipe
   if (ifile.fp == NULL) {
@@ -82,7 +47,7 @@ int main(int argc, char *argv[])
 
   SCREEN *screen = newterm(NULL, stdout, tty);
   if (screen == NULL) {
-    fprintf(stderr, "ERROR: failed to initialize ncurses\n");
+    fprintf(stderr, "ERROR: %s(): failed to initialize newterm\n", __FUNCTION__);
     fclose(tty);
     exit(EXIT_FAILURE);
   }
@@ -116,50 +81,73 @@ int main(int argc, char *argv[])
     msleep(LVC_REFRESH_RATE);
   }
 
+  cb_destroy(log_pager.all_offsets);
+  // linesoffsets_destroy(&log_pager.filtered_offsets);
   fclose(ifile.fp);
   endwin();
 }
 
-bool spool_stdin(IFile *ifile)
+int parse_args(int argc, char *argv[])
 {
-  // ifile->path = "/tmp/lvc-XXXXXX";
-  int sn = snprintf(ifile->path, FILENAME_MAX, "%s", "/tmp/lvc-XXXXXX");
-  ifile->path[sn] = '\0';
-  ifile->fd = mkstemp(ifile->path);
-  if (ifile->fd == -1) {
-    perror("mkstemp");
-    return false;
-  }
+  if (argc >= 2) {
+    // Parse options
+    for (int i = 1; i < argc; ++i) {
+      if (argv[i][0] == '-' && argv[i][1] != '\0') {
+        for (int j = 1; j < strlen(argv[i]); ++j) {
+          switch (argv[i][j]) {
+          case 'n': line_nr = true; break;
+          case 'd': {
+            debug_mode = true;
+            debug_stream = fopen("/tmp/lvc.log", "w+");
+            if (!debug_stream) {
+              perror("fopen");
+              return -1;
+            }
+          } break;
+          case 'b': {
+            char arg_cpy[strlen(argv[i]) + 1];
+            strlcpy(arg_cpy, argv[i], sizeof(arg_cpy));
+            char *tok = strtok(arg_cpy, "=");
+            do {
+              tok = strtok(NULL, "=");
+            } while (0);
+            if (tok == NULL) {
+              fprintf(stderr, "ERROR: expected '=' before <buf_size> 'e.g. -b=<buf_size>'\n");
+              return -1;
+            }
+            buf_size = atol(tok);
 
-  ifile->fp = fopen(ifile->path, "w+");
-  if (ifile->fp == NULL) {
-    perror("fopen");
-    return false;
-  }
+            if (buf_size < 0) {
+              fprintf(stderr, "ERROR: buffer size is less than 0");
+              return -1;
+            }
+          } break;
+          default: break;
+          }
+        }
+        continue;
+      }
 
-  char buf[LVC_LINE_MAX];
-  size_t n = 0;
-  while ((n = fread(buf, 1, LVC_LINE_MAX, stdin)) > 0) {
-    if (fwrite(buf, 1, n, ifile->fp) != n) {
-      perror("fwrite");
-      return false;
+      ifile.fp = fopen(argv[i], "r");
+      if (ifile.fp == NULL) {
+        perror("fopen");
+        exit(EXIT_FAILURE);
+      }
+      else {
+        int sn = snprintf(ifile.path, FILENAME_MAX, "%s", argv[i]);
+        ifile.path[sn] = '\0';
+      }
     }
   }
 
-  if (ferror(stdin)) {
-    perror("stdin");
-    return false;
-  }
-
-  rewind(ifile->fp);
-  return true;
+  return 0;
 }
 
 /*INPUT */
 
 bool read_pattern(char c, char *pattern, size_t psize)
 {
-  print_msg("/");
+  print_msg_statusline(MSG_INFO, "/");
   size_t len = 0;
   pattern[0] = '\0';
   while (true) {
